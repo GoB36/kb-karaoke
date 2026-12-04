@@ -52,6 +52,7 @@ class KaraokePlayerManager(
     var scaleMode: ScaleMode = ScaleMode.FIT
         private set
     private var pendingSeekMs: Long = 0L
+    private var viewsAttached: Boolean = false
 
     init {
         initPlayer()
@@ -62,46 +63,51 @@ class KaraokePlayerManager(
     }
 
     private fun initPlayer() {
-        val options = ArrayList<String>().apply {
-            add("--no-drop-late-frames")
-            add("--no-skip-frames")
-            add("--network-caching=1500")
-            add("--stereo-mode=${vocalMode.stereoModeArg}")
-        }
-        val vlc = LibVLC(context, options)
-        val mp = MediaPlayer(vlc).apply {
-            attachViews(videoLayout, null, false, false)
-            videoScale = scaleMode.scaleType
-            setEventListener { event ->
-                when (event.type) {
-                    MediaPlayer.Event.Playing -> {
-                        if (pendingSeekMs > 0L) {
-                            val target = pendingSeekMs
-                            pendingSeekMs = 0L
-                            time = target
+        try {
+            val options = ArrayList<String>().apply {
+                add("--no-drop-late-frames")
+                add("--no-skip-frames")
+                add("--network-caching=1500")
+            }
+            val vlc = LibVLC(context, options)
+            val mp = MediaPlayer(vlc).apply {
+                videoScale = scaleMode.scaleType
+                setEventListener { event ->
+                    when (event.type) {
+                        MediaPlayer.Event.Playing -> {
+                            if (pendingSeekMs > 0L) {
+                                val target = pendingSeekMs
+                                pendingSeekMs = 0L
+                                time = target
+                            }
+                            listener.onPlaybackStateChanged(true)
+                            listener.onAudioTracksReady()
                         }
-                        listener.onPlaybackStateChanged(true)
-                        listener.onAudioTracksReady()
-                    }
-                    MediaPlayer.Event.Paused,
-                    MediaPlayer.Event.Stopped -> listener.onPlaybackStateChanged(false)
-                    MediaPlayer.Event.EndReached -> {
-                        listener.onPlaybackStateChanged(false)
-                        listener.onMediaEnded()
-                    }
-                    MediaPlayer.Event.EncounteredError -> {
-                        listener.onPlaybackStateChanged(false)
-                        listener.onPlayerError("ไม่สามารถเล่นไฟล์นี้ได้")
+                        MediaPlayer.Event.Paused,
+                        MediaPlayer.Event.Stopped -> listener.onPlaybackStateChanged(false)
+                        MediaPlayer.Event.EndReached -> {
+                            listener.onPlaybackStateChanged(false)
+                            listener.onMediaEnded()
+                        }
+                        MediaPlayer.Event.EncounteredError -> {
+                            listener.onPlaybackStateChanged(false)
+                            listener.onPlayerError("ไม่สามารถเล่นไฟล์นี้ได้")
+                        }
                     }
                 }
             }
+            libVLC = vlc
+            mediaPlayer = mp
+        } catch (e: Throwable) {
+            listener.onPlayerError("เริ่มต้นตัวเล่นวิดีโอไม่สำเร็จ: ${e.message ?: "unknown"}")
         }
-        libVLC = vlc
-        mediaPlayer = mp
     }
 
     fun playSong(song: SongItem, startPositionMs: Long = 0L) {
-        val mp = mediaPlayer ?: return
+        val mp = mediaPlayer ?: run {
+            listener.onPlayerError("ตัวเล่นวิดีโอยังไม่พร้อมใช้งาน")
+            return
+        }
         val vlc = libVLC ?: return
 
         mp.stop()
@@ -159,18 +165,9 @@ class KaraokePlayerManager(
     fun setVocalMode(mode: VocalMode) {
         if (vocalMode == mode) return
         vocalMode = mode
-        val activeSong = currentSong
+        val activeSong = currentSong ?: return
         val savedTime = (mediaPlayer?.time ?: 0L).coerceAtLeast(0L)
-        val wasPlaying = mediaPlayer?.isPlaying == true
-
-        releaseVlcOnly()
-        initPlayer()
-
-        if (activeSong != null && wasPlaying) {
-            playSong(activeSong, savedTime)
-        } else if (activeSong != null) {
-            playSong(activeSong, savedTime)
-        }
+        playSong(activeSong, savedTime)
     }
 
     fun cycleScaleMode(): ScaleMode {
@@ -205,12 +202,22 @@ class KaraokePlayerManager(
     }
 
     fun onAttachView() {
-        mediaPlayer?.attachViews(videoLayout, null, false, false)
-        mediaPlayer?.videoScale = scaleMode.scaleType
+        val mp = mediaPlayer ?: return
+        if (!viewsAttached) {
+            runCatching {
+                mp.attachViews(videoLayout, null, false, false)
+                mp.videoScale = scaleMode.scaleType
+                viewsAttached = true
+            }
+        }
     }
 
     fun onDetachView() {
-        mediaPlayer?.detachViews()
+        val mp = mediaPlayer ?: return
+        if (viewsAttached) {
+            runCatching { mp.detachViews() }
+            viewsAttached = false
+        }
     }
 
     private fun closePfd() {
@@ -221,7 +228,10 @@ class KaraokePlayerManager(
     private fun releaseVlcOnly() {
         runCatching {
             mediaPlayer?.stop()
-            mediaPlayer?.detachViews()
+            if (viewsAttached) {
+                mediaPlayer?.detachViews()
+                viewsAttached = false
+            }
             mediaPlayer?.release()
         }
         runCatching { libVLC?.release() }
