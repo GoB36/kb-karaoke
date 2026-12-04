@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <EditText
+        android:id="@+id/etNasUrl"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="WebDAV URL (เช่น http://192.168.1.10:5005)"
+        android:inputType="textUri" />
+
+    <EditText
+        android:id="@+id/etNasRoot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="โฟลเดอร์ย่อย (ไม่บังคับ เช่น karaoke)"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/etNasUser"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="ชื่อผู้ใช้ (ถ้ามี)"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/etNasPass"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="รหัสผ่าน (ถ้ามี)"
+        android:inputType="textPassword" />
+</LinearLayout>
